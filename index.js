@@ -215,5 +215,5 @@ jQuery(async () => {
     $wandItem.find('span').text(DISPLAY_NAME);
     $wandItem.on('click', openDetailPanel);
 
-    console.log(`${LOG} 로드 완료 v0.20.0 — flavor=jev, core=src/core.js`);
+    console.log(`${LOG} 로드 완료 v0.21.0 — flavor=jev, core=src/core.js`);
 });

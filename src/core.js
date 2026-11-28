@@ -641,6 +641,101 @@ export async function cycleEntryState(world, uid) {
 }
 
 
+/**
+ * 일괄 전환에서 **건드리지 않는** 코어 항목인가 (v0.21.0) — ⭐ 코어 규칙 · ⭐ 코어 일기 · 레거시 ⭐ Core Memory.
+ * isCoreFamilyComment와 일부러 다르다: 강등된 일기(Diary Archive)는 이미 검색층으로 내려온 일반 기억이라
+ * 다른 사건 항목과 같이 움직여야 한다. 여기서 막는 건 "어느 모드에서든 항상 파란불이어야 하는 것"뿐이다.
+ */
+export function isBulkFlipProtected(entry) {
+    const c = String(entry?.comment ?? '');
+    return c === CORE_RULES_COMMENT || c.startsWith(CORE_DIARY_COMMENT_PREFIX) || c.startsWith(LEGACY_CORE_COMMENT);
+}
+
+
+/**
+ * 일괄 전환 계획 — 순수 함수(단위검증 대상). to = ENTRY_STATE_SEARCH(파랑→초록) | ENTRY_STATE_CORE(초록→파랑).
+ * 대상: 반대 색이면서 켜져 있고 본문이 있는 항목. 꺼진 항목(⚫)과 코어 규칙·일기는 그대로 둔다.
+ * order 규칙은 논제브 변환의 「모두 파란불」과 같다 — 파랑으로 올릴 때 order를 올리지 않는다
+ * (전부 1000이 되면 코어 규칙·일기 위아래로 뒤섞인다). 초록으로 내릴 때는 동그라미로 수동 승격하며
+ * 올라갔던 order(1000)만 되돌린다 — 안 되돌리면 검색층인데 최상단 자리를 계속 차지한다.
+ * @returns {{uid: number, patch: object}[]}
+ */
+export function planBulkStateFlip(entries, to) {
+    const from = to === ENTRY_STATE_CORE ? ENTRY_STATE_SEARCH : ENTRY_STATE_CORE;
+    const plan = [];
+    for (const entry of (entries ?? [])) {
+        if (!entry || isBulkFlipProtected(entry)) continue;
+        if (getEntryState(entry) !== from) continue;
+        if (!String(entry.content ?? '').trim()) continue;
+        const patch = to === ENTRY_STATE_CORE ? { constant: true } : { constant: false };
+        if (to === ENTRY_STATE_SEARCH && Number(entry.order) === CORE_RULES_ORDER) patch.order = NORMAL_ORDER;
+        plan.push({ uid: entry.uid, patch });
+    }
+    return plan;
+}
+
+
+/**
+ * 한 로어북의 파란불 ↔ 초록불 일괄 전환 (v0.21.0). 저장은 1회다.
+ * 벡터 삽입은 여기서 하지 않는다 — 수백 건이 한꺼번에 내려올 수 있어, 중단·한도 재시도가 붙은
+ * 패널의 증분 색인 경로에 맡긴다(호출부).
+ * @returns {Promise<number>} 바꾼 항목 수
+ */
+export async function bulkFlipEntryStates(world, to) {
+    const worldData = await loadWorldInfo(world);
+    if (!worldData?.entries) throw new Error(`'${world}' 로어북을 읽지 못했어요`);
+    const plan = planBulkStateFlip(Object.values(worldData.entries), to);
+    if (!plan.length) return 0;
+    for (const { uid, patch } of plan) Object.assign(worldData.entries[uid], patch);
+    await saveWorldInfo(world, worldData, true);
+    console.log(`${LOG} '${world}' 일괄 전환 → ${to} — ${plan.length}개 (uid ${plan.map(p => p.uid).join(',')})`);
+    return plan.length;
+}
+
+
+/**
+ * 일괄 전환 버튼 줄 (v0.21.0) — 로어북 섹션마다 하나. 확인 팝업 없음(동그라미와 같은 정책, 반대 버튼이 곧 되돌리기).
+ * 초록으로 내린 뒤엔 패널의 [색인 (안 된 것만)]을 대신 눌러 준다 — 그 버튼이 없는 배포본(벡터 없음)에선 아무 일도 없다.
+ */
+export function buildBulkFlipRow(world, entries, $panel) {
+    const toSearch = planBulkStateFlip(entries, ENTRY_STATE_SEARCH).length;
+    const toCore = planBulkStateFlip(entries, ENTRY_STATE_CORE).length;
+    const $row = $('<div class="jev-bulk-row">');
+    const make = (to, count, label, title) => {
+        const $btn = $('<div class="menu_button menu_button_icon jev-bulk-flip" role="button" tabindex="0">')
+            .attr('data-jev-bulk', to)
+            .attr('title', title)
+            .toggleClass('disabled', !count)
+            .append($('<i class="fa-solid fa-circle">').addClass(to === ENTRY_STATE_SEARCH ? 'jev-dot-core' : 'jev-dot-search'))
+            .append($('<i class="fa-solid fa-arrow-right">'))
+            .append($('<i class="fa-solid fa-circle">').addClass(to === ENTRY_STATE_SEARCH ? 'jev-dot-search' : 'jev-dot-core'))
+            .append($('<span>').text(`${label} (${count})`));
+        $btn.on('click', async () => {
+            if ($btn.hasClass('disabled')) return;
+            $row.find('.jev-bulk-flip').addClass('disabled');
+            try {
+                const changed = await bulkFlipEntryStates(world, to);
+                toastr.success(to === ENTRY_STATE_SEARCH
+                    ? `파란불 ${changed}개를 초록불로 내렸어요 — 코어 규칙·일기는 그대로예요`
+                    : `초록불 ${changed}개를 파란불(상시)로 올렸어요 — 매 턴 주입돼요`, DISPLAY_NAME);
+                await renderPanelChunks($panel);
+                renderPanelSummary($panel);
+                if (to === ENTRY_STATE_SEARCH && changed && !isIndexing()) $panel.find('#jev_panel_reindex').trigger('click');
+            } catch (error) {
+                toastr.error(`일괄 전환 실패: ${error?.message ?? error}`, DISPLAY_NAME);
+                await renderPanelChunks($panel);
+            }
+        });
+        return $btn;
+    };
+    $row.append(
+        make(ENTRY_STATE_SEARCH, toSearch, '파란불 모두 초록불로', '켜져 있는 파란불(상시) 항목을 전부 초록불로 내려요. ⭐ 코어 규칙·일기와 꺼진 항목은 건드리지 않아요'),
+        make(ENTRY_STATE_CORE, toCore, '초록불 모두 파란불로', '켜져 있는 초록불 항목을 전부 파란불(상시)로 올려요 — 매 턴 전부 주입돼요. 꺼진 항목은 건드리지 않아요'),
+    );
+    return $row;
+}
+
+
 /** 대략 토큰수 (chars/4) — 패널 표시용 근사치 */
 export function approxTokens(text) {
     return Math.max(1, Math.round(String(text ?? '').length / 4));
@@ -2395,6 +2490,7 @@ export async function renderPanelChunks($panel) {
             judgmentPanelActive()
                 ? '동그라미를 누르면 🔵 상시 메모리(매 턴 주입) → 🟢 검색층 → ⚫ 꺼짐 → 🔵 순서로 돌아요.'
                 : '동그라미를 누르면 🔵 상시(매 턴 주입) → 🟢 키워드 발동 → ⚫ 꺼짐 → 🔵 순서로 돌아요.'));
+        $section.append(buildBulkFlipRow(world, allEntries, $panel));
 
         // 코어 섹션 — constant라 ST가 매턴 네이티브 주입, Jev 판정·벡터 색인 제외.
         // v0.13.0: 규칙(최대 1) · 일기(최대 3, 오래된→최신, 봉인/열림 배지) · 기타(수동 승격분)를 구분 표시한다.

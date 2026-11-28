@@ -712,3 +712,37 @@
     display: block;
     opacity: 0.7;
 }
+
+/* ── 파란불 ↔ 초록불 일괄 전환 (v0.21.0) ─────────────────────── */
+.jev-bulk-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 4px 0;
+}
+
+.jev-bulk-row .jev-bulk-flip {
+    gap: 5px;
+    font-size: 0.85em;
+    margin: 0;
+    min-height: 32px;
+}
+
+.jev-bulk-row .jev-bulk-flip.disabled {
+    opacity: 0.4;
+    cursor: default;
+    pointer-events: none;
+}
+
+.jev-bulk-row .jev-bulk-flip i.fa-arrow-right {
+    font-size: 0.8em;
+    opacity: 0.7;
+}
+
+.jev-bulk-row .jev-bulk-flip i.jev-dot-core {
+    color: #4a90d9;
+}
+
+.jev-bulk-row .jev-bulk-flip i.jev-dot-search {
+    color: #5fa570;
+}

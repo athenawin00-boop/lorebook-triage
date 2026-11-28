@@ -52,6 +52,11 @@ const pieces = [
     cutConst('CORE_RULES_ORDER'),
     cutFn('export function getEntryState(entry) {'),
     cutFn('export function planEntryStateCycle(entry) {'),
+    cutConst('LEGACY_CORE_COMMENT'),
+    cutConst('CORE_RULES_COMMENT'),
+    cutConst('CORE_DIARY_COMMENT_PREFIX'),
+    cutFn('export function isBulkFlipProtected(entry) {'),
+    cutFn('export function planBulkStateFlip(entries, to) {'),
     'let lastActivated = null;',
     cutFn('export function recordActivatedEntries(entries) {'),
     cutFn('export function isRecentlyActivated(world, uid) {'),
@@ -71,7 +76,7 @@ for (const need of [
 function build(env = {}) {
     const f = new Function(
         'extension_settings', 'PEER_MODULE', 'PEER_GLOBAL_MARKER', 'globalThis', 'console',
-        joined + '\nreturn { sanitizeEntryKeys, parseConversionOutput, planEntryStateCycle,'
+        joined + '\nreturn { sanitizeEntryKeys, parseConversionOutput, planEntryStateCycle, planBulkStateFlip,'
                + ' getEntryState, recordActivatedEntries, isRecentlyActivated, isPeerActive };',
     );
     return f(
@@ -192,6 +197,32 @@ eq('마커 있고 설정 레코드 자체가 없음 → 비활성',
     build({ extension_settings: {}, globalThis: { lorebookKeeperLoaded: true } }).isPeerActive(), false);
 eq('enabled가 truthy 문자열이어도 === true가 아니면 비활성',
     build({ extension_settings: { lorebookKeeper: { enabled: 'yes' } }, globalThis: { lorebookKeeperLoaded: true } }).isPeerActive(), false);
+
+// ── 일괄 전환 (v0.21.0) ─────────────────────────────────────────────────
+{
+    const book = [
+        { uid: 1, comment: '⭐ Core Rules', constant: true, order: 1000, content: 'r' },
+        { uid: 2, comment: '⭐ Core Diary · 2025-01-01 ~ 2025-01-05', constant: true, order: 999, content: 'd' },
+        { uid: 3, comment: '⭐ Core Diary (sealed) · 2024-12-01 ~ 2024-12-31', constant: true, order: 998, content: 'd' },
+        { uid: 4, comment: '⭐ Core Memory (archived)', constant: true, disable: true, content: 'l' },
+        { uid: 5, comment: '2025-01-02 · 사건', constant: true, order: 100, content: 'a' },
+        { uid: 6, comment: '수동 승격', constant: true, order: 1000, content: 'b' },
+        { uid: 7, comment: '2025-01-03 · 사건', constant: false, order: 100, content: 'c' },
+        { uid: 8, comment: '꺼진 파랑', constant: true, disable: true, content: 'x' },
+        { uid: 9, comment: '꺼진 초록', constant: false, disable: true, content: 'y' },
+        { uid: 10, comment: '빈 본문', constant: true, content: '  ' },
+        { uid: 11, comment: 'Diary Archive · 2024-11-01 ~ 2024-11-30', constant: false, order: 100, content: 'z' },
+    ];
+    eq('파랑→초록: 코어 규칙·일기·꺼진 것·빈 본문 제외, 수동 승격 order만 되돌림',
+        m.planBulkStateFlip(book, 'search'),
+        [{ uid: 5, patch: { constant: false } }, { uid: 6, patch: { constant: false, order: 100 } }]);
+    eq('초록→파랑: 켜진 초록만(강등된 일기 포함), order 안 건드림',
+        m.planBulkStateFlip(book, 'core'),
+        [{ uid: 7, patch: { constant: true } }, { uid: 11, patch: { constant: true } }]);
+    eq('초록 코어 일기(수동으로 내린 것)도 파랑 일괄에서 제외',
+        m.planBulkStateFlip([{ uid: 1, comment: '⭐ Core Diary · a ~ b', constant: false, content: 'd' }], 'core'), []);
+    eq('빈 입력', m.planBulkStateFlip(null, 'search'), []);
+}
 
 // ── 결과 ────────────────────────────────────────────────────────────────
 for (const f of fails) console.log(`FAIL  ${f.name}\n      got  ${f.got}\n      want ${f.want}`);
