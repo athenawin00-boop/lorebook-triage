@@ -44,6 +44,35 @@ const JEV_PLUGIN_API = '/api/plugins/jev-proxy/systemone';
 
 const JEV_CORS_API = '/proxy/https://api.typesafe.ai/v1/systemone';
 
+// Jev 제공자 (v0.22.0) — 키를 어디서 받았느냐에 따라 목적지만 갈린다. 요청·응답 형식은 같다
+// (NanoGPT가 TypeSafe SDK 호환으로 /api/v1/systemone을 그대로 연다 — docs.nano-gpt.com/api-reference/endpoint/decisions).
+// NanoGPT 플러그인 라우트는 v0.22.0 플러그인부터 있다 → 구버전 플러그인은 404라서 자동으로 CORS 경로로 넘어간다.
+const JEV_PROVIDERS = {
+    typesafe: { label: 'TypeSafe (직접 발급)', keyLabel: 'Jev API 키 (TypeSafe)', pluginApi: JEV_PLUGIN_API, corsApi: JEV_CORS_API },
+    nanogpt:  { label: 'NanoGPT', keyLabel: 'NanoGPT API 키', pluginApi: `${JEV_PLUGIN_API}/nanogpt`, corsApi: '/proxy/https://api.nano-gpt.com/api/v1/systemone' },
+};
+
+function jevProvider() {
+    const id = getSettings().jevProvider;
+    return JEV_PROVIDERS[id] ? id : 'typesafe';
+}
+
+/** 제공자 셀렉트 채우기 + 키 라벨 맞추기 — 설정 탭 전용 */
+export function populateJevProviderSelect() {
+    const $select = $('#jev_lorebook_provider').empty();
+    for (const [value, meta] of Object.entries(JEV_PROVIDERS)) {
+        $select.append($('<option>').val(value).text(meta.label));
+    }
+    $select.val(jevProvider());
+    $('label[for="jev_lorebook_api_key"]').text(JEV_PROVIDERS[jevProvider()].keyLabel);
+}
+
+/** 제공자·키가 바뀌면 감지해 둔 전송 경로를 버린다 — 안 버리면 새 키가 옛 목적지로 간다 */
+export function resetJevTransport() {
+    jevTransport = null;
+    lastTransportError = null;
+}
+
 const JEV_MODEL = 'jev-latest';
 
 const JEV_TIMEOUT_MS = 20000;
@@ -479,19 +508,24 @@ function buildJevHeaders(kind, apiKey) {
  * - basicAuth 충돌 → 401 (Bearer가 Basic을 덮음 — 2026-09-20 실측 지뢰) → CORS 경로 사용 불가
  */
 async function detectJevTransport(apiKey) {
+    const providerId = jevProvider();
+    const provider = JEV_PROVIDERS[providerId];
+    const via = providerId === 'typesafe' ? '' : ` → ${provider.label}`;
     // 1순위: jev-proxy 서버 플러그인 — 404가 아니면 이 경로 고정
     let pluginFailReason = '';
     try {
-        const r = await fetch(JEV_PLUGIN_API, {
+        const r = await fetch(provider.pluginApi, {
             method: 'POST',
             headers: buildJevHeaders('plugin', apiKey),
             body: '{}',
             signal: AbortSignal.timeout(JEV_PROBE_TIMEOUT_MS),
         });
         if (r.status !== 404) {
-            return { kind: 'plugin', endpoint: JEV_PLUGIN_API, label: '서버 플러그인 (jev-proxy)' };
+            return { kind: 'plugin', endpoint: provider.pluginApi, label: `서버 플러그인 (jev-proxy)${via}` };
         }
-        pluginFailReason = '라우트 미등록(HTTP 404) — 서버 플러그인이 설치 안 됨';
+        pluginFailReason = providerId === 'typesafe'
+            ? '라우트 미등록(HTTP 404) — 서버 플러그인이 설치 안 됨'
+            : `라우트 미등록(HTTP 404) — 서버 플러그인이 없거나 ${provider.label} 경로가 없는 옛 버전(플러그인 폴더에서 git pull 후 서버 재시작)`;
     } catch (error) {
         pluginFailReason = String(error?.message ?? error);
         console.log(`${LOG} 플러그인 경로 프로브 실패 — 다음 경로 시도: ${pluginFailReason}`);
@@ -499,7 +533,7 @@ async function detectJevTransport(apiKey) {
     // 2순위: ST 내장 CORS 프록시 (config.yaml enableCorsProxy, server-main.js:258 마운트)
     let corsFailReason = '';
     try {
-        const r = await fetch(JEV_CORS_API, {
+        const r = await fetch(provider.corsApi, {
             method: 'POST',
             headers: buildJevHeaders('cors', apiKey),
             body: '{}',
@@ -512,7 +546,7 @@ async function detectJevTransport(apiKey) {
         } else if (r.status === 404) {
             corsFailReason = '내장 CORS 프록시 꺼짐(404)';
         } else {
-            return { kind: 'cors', endpoint: JEV_CORS_API, label: 'ST 내장 CORS 프록시 (/proxy)' };
+            return { kind: 'cors', endpoint: provider.corsApi, label: `ST 내장 CORS 프록시 (/proxy)${via}` };
         }
     } catch (error) {
         const msg = String(error?.message ?? error);
@@ -600,12 +634,16 @@ async function judgeCandidate(apiKey, sceneExcerpt, candidate) {
         throw new Error(`Jev 경로 404 — 감지됐던 경로(${transport.label})가 사라졌어요. 다음 턴에 다시 감지할게요`);
     }
     if (!response.ok) {
-        throw new Error(`Jev HTTP ${response.status} (경로: ${transport.label})`);
+        // 401/403은 열에 아홉 '제공자와 키가 안 맞음'이다 — NanoGPT 키를 TypeSafe로 보냈거나 그 반대.
+        const hint = (response.status === 401 || response.status === 403)
+            ? ` — 키가 거부됐어요. 설정의 'Jev 키 제공자'(${JEV_PROVIDERS[jevProvider()].label})와 키가 맞는지 확인해 주세요`
+            : '';
+        throw new Error(`Jev HTTP ${response.status} (경로: ${transport.label})${hint}`);
     }
 
     const payload = await response.json();
     const answers = payload?.answers;
-    if (!answers) {
+    if (!answers || typeof answers !== 'object') {
         throw new Error('Jev 응답에 answers가 없어요');
     }
 

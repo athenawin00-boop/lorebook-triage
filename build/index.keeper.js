@@ -1,5 +1,5 @@
 /**
- * NonJev Lorebook (lorebook-keeper) — 채팅을 날짜별 로어북 항목으로 정리해 주는 확장 (v0.21.0)
+ * NonJev Lorebook (lorebook-keeper) — 채팅을 날짜별 로어북 항목으로 정리해 주는 확장 (v0.22.0)
  *
  * 하는 일: 마지막 변환 지점 이후의 대화만 요약해서 대상 로어북에 날짜별 사건 항목으로 쌓고,
  * 「절대 잊으면 안 되는 것」은 ⭐ 코어 규칙·일기(매 턴 항상 들어가는 항목)로 따로 관리한다.
@@ -132,5 +132,5 @@ jQuery(async () => {
     $wandItem.find('span').text(DISPLAY_NAME);
     $wandItem.on('click', openDetailPanel);
 
-    console.log(`${LOG} 로드 완료 v0.21.0 — flavor=keeper, core=src/core.js`);
+    console.log(`${LOG} 로드 완료 v0.22.0 — flavor=keeper, core=src/core.js`);
 });

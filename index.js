@@ -48,6 +48,8 @@ import {
     updateEmbeddingSourceUi,
     indexWorld,
     vectorInsert,
+    populateJevProviderSelect,
+    resetJevTransport,
     vectorList,
     getBudgetTokens,
     renderPanelJudgment,
@@ -105,6 +107,16 @@ jQuery(async () => {
 
     $('#jev_lorebook_api_key').val(settings.jevApiKey).on('input', function () {
         settings.jevApiKey = String($(this).val()).trim();
+        resetJevTransport();
+        saveSettingsDebounced();
+    });
+
+    // Jev 키 제공자 (v0.22.0) — TypeSafe 직접 / NanoGPT 경유. 목적지만 갈리고 키 칸은 하나를 같이 쓴다.
+    populateJevProviderSelect();
+    $('#jev_lorebook_provider').on('change', function () {
+        settings.jevProvider = String($(this).val());
+        resetJevTransport();
+        populateJevProviderSelect();
         saveSettingsDebounced();
     });
 
@@ -215,5 +227,5 @@ jQuery(async () => {
     $wandItem.find('span').text(DISPLAY_NAME);
     $wandItem.on('click', openDetailPanel);
 
-    console.log(`${LOG} 로드 완료 v0.21.0 — flavor=jev, core=src/core.js`);
+    console.log(`${LOG} 로드 완료 v0.22.0 — flavor=jev, core=src/core.js`);
 });

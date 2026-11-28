@@ -17,6 +17,9 @@
 'use strict';
 
 const JEV_UPSTREAM = 'https://api.typesafe.ai/v1/systemone';
+// NanoGPT의 TypeSafe 호환 엔드포인트 (v0.22.0) — NanoGPT에서 받은 키로 Jev를 부르는 경로.
+// 목적지는 여전히 상수로 고정이다. 클라이언트가 주소를 넘기는 방식(오픈 프록시)은 쓰지 않는다.
+const NANOGPT_UPSTREAM = 'https://api.nano-gpt.com/api/v1/systemone';
 const TIMEOUT_MS = 10000;
 
 const info = {
@@ -29,14 +32,14 @@ const info = {
  * @param {import('express').Router} router
  */
 async function init(router) {
-    router.post('/systemone', async (req, res) => {
+    const mount = (route, upstreamUrl) => router.post(route, async (req, res) => {
         const key = req.headers['x-jev-key'];
         if (!key) {
             return res.status(401).json({ error: 'Missing X-Jev-Key header (<Jev API key>)' });
         }
 
         try {
-            const upstream = await fetch(JEV_UPSTREAM, {
+            const upstream = await fetch(upstreamUrl, {
                 method: 'POST',
                 headers: {
                     'Authorization': `Bearer ${key}`,
@@ -64,7 +67,11 @@ async function init(router) {
         }
     });
 
+    mount('/systemone', JEV_UPSTREAM);
+    mount('/systemone/nanogpt', NANOGPT_UPSTREAM);
+
     console.log('[jev-proxy] route registered: POST /api/plugins/jev-proxy/systemone →', JEV_UPSTREAM);
+    console.log('[jev-proxy] route registered: POST /api/plugins/jev-proxy/systemone/nanogpt →', NANOGPT_UPSTREAM);
 }
 
 async function exit() {

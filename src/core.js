@@ -367,6 +367,7 @@ export const defaultSettings = Object.freeze({
     layerGlobal: true,
     layerPersona: true,
     jevApiKey: '',
+    jevProvider: 'typesafe', // Jev 키를 어디서 받았나 — 'typesafe'(직접) | 'nanogpt'(NanoGPT 경유, v0.22.0). 제브 배포본만 읽는다
     budgetTokens: 4000,
     world: '',
     keepRecent: 20,

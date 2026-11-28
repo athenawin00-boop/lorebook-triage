@@ -345,6 +345,11 @@ Jev는 그 전제를 깹니다. 그래서 "매 턴, 후보 30개를 전부 읽�
 
 비용은 턴당 약 $0.0007입니다. 하루 100턴을 해도 10센트 수준입니다.
 
+**NanoGPT에서 받은 키도 쓸 수 있습니다 (v0.22.0).** 확장 설정의 **Jev 키 제공자**를 `NanoGPT`로 바꾸고, 키 칸에 NanoGPT API 키를 넣으면 판정 요청이 NanoGPT의 Jev 경로(`api.nano-gpt.com/api/v1/systemone`)로 갑니다. 과금·구독 포함 여부는 NanoGPT 쪽 요금표를 따릅니다.
+
+- 서버 플러그인(방법 A)을 쓰는 중이라면 **플러그인도 한 번 업데이트**해야 합니다: `cd SillyTavern/plugins/jev-proxy && git pull` → 서버 재시작. (자동 업데이트를 켜 뒀다면 재시작만.)
+- 키가 거부되면(HTTP 401/403) 제공자와 키가 서로 맞는지부터 확인하세요.
+
 ### ③ 임베딩 소스 (후보를 뽑아올 사서)
 
 설정에서 12종 중 고릅니다.
@@ -435,6 +440,7 @@ enableServerPluginsAutoUpdate: true   # 켜두면 플러그인이 알아서 최�
   ```
   Initializing plugin from .../plugins/jev-proxy/server-plugin/index.js
   [jev-proxy] route registered: POST /api/plugins/jev-proxy/systemone → https://api.typesafe.ai/v1/systemone
+  [jev-proxy] route registered: POST /api/plugins/jev-proxy/systemone/nanogpt → https://api.nano-gpt.com/api/v1/systemone
   1 server plugin(s) are currently loaded.
   ```
 
